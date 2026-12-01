@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { DayOfWeek, Prisma, Role, ScheduleChangeType, SlotStatus } from "@prisma/client";
+import { DayOfWeek, NotificationType, Prisma, Role, ScheduleChangeType, SlotStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { AppError } from "@/server/errors/app-error";
+import { eventBus } from "@/server/events/event-bus";
 import type { AuthenticatedUser } from "@/server/middleware/require-user";
+import { sendPushToRecipients } from "@/server/push/web-push";
 import { normalizeTimeToMinutes, type SlotLike } from "@/server/services/conflicts";
+import { createNotificationBatch } from "@/server/services/notifications";
 import { validateSlotForConflicts } from "@/server/services/timetable";
 
 export type CreateTimetableEntryInput = {
@@ -230,12 +233,22 @@ export async function createTimetableEntry(input: CreateTimetableEntryInput, act
 }
 
 export async function updateTimetableEntry(entryId: string, input: UpdateTimetableEntryInput, actor: AuthenticatedUser) {
-  return db.$transaction(
+  let pendingSideEffects: (() => void) | null = null;
+
+  const updated = await db.$transaction(
     async (transaction) => {
       const existing = await transaction.timetableEntry.findUnique({
         where: { id: entryId },
         include: {
-          offering: { select: { cohortId: true, cohort: { select: { expectedSize: true } } } },
+          venue: { select: { code: true } },
+          offering: {
+            select: {
+              id: true,
+              cohortId: true,
+              course: { select: { code: true, title: true } },
+              cohort: { select: { expectedSize: true } },
+            },
+          },
         },
       });
       if (!existing) throw new AppError("NOT_FOUND", "Timetable entry was not found", 404);
@@ -337,7 +350,8 @@ export async function updateTimetableEntry(entryId: string, input: UpdateTimetab
             ? ScheduleChangeType.VENUE_SWAP
             : ScheduleChangeType.ENTRY_UPDATED;
 
-      await transaction.scheduleChange.create({
+      const reason = input.reason ?? "Timetable entry updated";
+      const change = await transaction.scheduleChange.create({
         data: {
           entryId,
           changeType,
@@ -358,7 +372,7 @@ export async function updateTimetableEntry(entryId: string, input: UpdateTimetab
             status: updated.status,
           },
           actorId: actor.id,
-          reason: input.reason ?? "Timetable entry updated",
+          reason,
         },
       });
 
@@ -372,8 +386,123 @@ export async function updateTimetableEntry(entryId: string, input: UpdateTimetab
         },
       });
 
+      const [cohortStudents, individualEnrollments] = await Promise.all([
+        transaction.user.findMany({
+          where: { cohortId: existing.offering.cohortId, role: Role.STUDENT, status: "ACTIVE" },
+          select: { id: true, cohortId: true },
+        }),
+        transaction.studentEnrollment.findMany({
+          where: { offeringId: existing.offeringId, status: "ENROLLED" },
+          select: { studentId: true, student: { select: { cohortId: true } } },
+        }),
+      ]);
+
+      const affectedCohortIds = Array.from(
+        new Set([
+          existing.offering.cohortId,
+          ...cohortStudents.map((s) => s.cohortId).filter((id): id is string => Boolean(id)),
+          ...individualEnrollments.map((e) => e.student.cohortId).filter((id): id is string => Boolean(id)),
+        ]),
+      );
+
+      const allRecipientIds = Array.from(
+        new Set([
+          ...cohortStudents.map((s) => s.id),
+          ...individualEnrollments.map((e) => e.studentId),
+          updated.lecturerId,
+          ...(existing.lecturerId !== updated.lecturerId ? [existing.lecturerId] : []),
+        ]),
+      );
+
+      const courseCode = existing.offering.course.code;
+      const courseTitle = existing.offering.course.title;
+      const title = `${courseCode}: ${changeType.replaceAll("_", " ").toLowerCase()}`;
+      const message =
+        changeType === ScheduleChangeType.VENUE_SWAP
+          ? `${courseCode} (${updated.day} ${updated.startTime}-${updated.endTime}) moved from ${existing.venue.code} to ${updated.venue.code}. ${reason}`
+          : changeType === ScheduleChangeType.ENTRY_ARCHIVED
+            ? `${courseCode} (${existing.day} ${existing.startTime}-${existing.endTime}) has been archived. ${reason}`
+            : `${courseCode} schedule updated to ${updated.day} ${updated.startTime}-${updated.endTime} at ${updated.venue.code}. ${reason}`;
+
+      const notifType =
+        changeType === ScheduleChangeType.ENTRY_ARCHIVED
+          ? NotificationType.SCHEDULE_CANCELLED
+          : NotificationType.SCHEDULE_RESCHEDULED;
+
+      await createNotificationBatch(
+        transaction,
+        allRecipientIds.map((recipientId) => ({
+          recipientId,
+          sourceChangeId: change.id,
+          title,
+          message,
+          type: notifType,
+        })),
+      );
+
+      const eventMutationType = changeType === ScheduleChangeType.ENTRY_ARCHIVED ? "CANCELLED" : "RESCHEDULED";
+      await transaction.outboxEvent.create({
+        data: {
+          aggregateType: "ScheduleChange",
+          aggregateId: change.id,
+          eventType: "SCHEDULE_MUTATION",
+          payload: {
+            type: eventMutationType,
+            entryId,
+            courseCode,
+            courseTitle,
+            oldVenue: existing.venue.code,
+            newVenue: updated.venue.code,
+            day: updated.day,
+            startTime: updated.startTime,
+            endTime: updated.endTime,
+            reason,
+            cohortId: existing.offering.cohortId,
+            cohortIds: affectedCohortIds,
+            recipientIds: allRecipientIds,
+            message,
+          },
+        },
+      });
+
+      pendingSideEffects = () => {
+        eventBus.emitMutation({
+          type: eventMutationType,
+          entryId,
+          courseCode,
+          courseTitle,
+          oldVenue: existing.venue.code,
+          newVenue: updated.venue.code,
+          day: updated.day,
+          startTime: updated.startTime,
+          endTime: updated.endTime,
+          reason,
+          cohortId: existing.offering.cohortId,
+          cohortIds: affectedCohortIds,
+          recipientIds: allRecipientIds,
+          message,
+        });
+
+        sendPushToRecipients(allRecipientIds, {
+          title,
+          message,
+          url: "/timetable",
+          tag: `schedule-change-${entryId}`,
+        }).catch((err) => console.warn("[TimetableEntryWrites] Web push notice:", err));
+      };
+
       return updated;
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
+
+  if (pendingSideEffects) {
+    try {
+      (pendingSideEffects as () => void)();
+    } catch (err) {
+      console.warn("[TimetableEntryWrites] Post-commit side-effect dispatch error:", err);
+    }
+  }
+
+  return updated;
 }
