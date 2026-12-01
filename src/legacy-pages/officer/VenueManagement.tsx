@@ -52,7 +52,7 @@ export function VenueManagement() {
           active: v.isActive ?? true,
           aliases: [],
         }));
-        setVenues(mapped.length > 0 ? mapped : VENUES);
+        setVenues(mapped);
         setIsOffline(false);
       }
     } catch {

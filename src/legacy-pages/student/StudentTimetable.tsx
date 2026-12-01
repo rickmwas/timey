@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, Filter, WifiOff } from 'lucide-react';
 import { Layout } from '../../components/layout/Layout';
 import { Card } from '../../components/ui/Card';
@@ -8,21 +8,40 @@ import { TimetableCard } from '../../components/timetable/TimetableCard';
 import { TimetableStatusBadge } from '../../components/ui/StatusBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTimetable } from '../../hooks/use-timetable';
-import { COHORTS } from '../../data/mock';
+import { apiClient } from '../../lib/api-client';
 import { DAY_ORDER, DAY_LABELS, formatTime, timeAgo } from '../../lib/utils';
 import type { Day } from '../../types';
 
 type ViewMode = 'week' | 'list' | 'day';
 
 export function StudentTimetable() {
-  const { user } = useAuth();
+  const { user, mode } = useAuth();
   const { entries, isLoading, isOffline, lastSyncedAt } = useTimetable();
   const [view, setView] = useState<ViewMode>('week');
   const [selectedDay, setSelectedDay] = useState<Day>('MONDAY');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [cohortLabel, setCohortLabel] = useState<string>('');
+  const [periodLabel, setPeriodLabel] = useState<string>('');
 
-  const cohort = COHORTS.find(c => c.id === user?.cohortId) ?? COHORTS[0];
+  useEffect(() => {
+    const entryCohort = entries.find(e => e.cohort?.id === user?.cohortId)?.cohort || entries[0]?.cohort;
+    if (entryCohort?.name) {
+      setCohortLabel(entryCohort.name);
+    }
+    if (mode === 'mock') return;
+    apiClient.catalog.cohorts()
+      .then(res => {
+        const matched = res.items?.find((c: any) => c.id === user?.cohortId);
+        if (matched?.name) setCohortLabel(matched.name);
+      })
+      .catch(() => {});
+    apiClient.catalog.academicPeriod()
+      .then(res => {
+        if (res.period?.name) setPeriodLabel(res.period.name);
+      })
+      .catch(() => {});
+  }, [entries, user?.cohortId, mode]);
 
   const filtered = entries.filter(e => {
     const matchSearch = !search ||
@@ -53,7 +72,9 @@ export function StudentTimetable() {
       <div className="mb-5 flex flex-col sm:flex-row sm:items-center gap-3">
         <div>
           <h1 className="font-display text-2xl text-slate-900">My Timetable</h1>
-          <p className="text-sm text-slate-500">{cohort.name} · 2024/2025 Semester 1</p>
+          <p className="text-sm text-slate-500">
+            {[cohortLabel || 'My Cohort', periodLabel].filter(Boolean).join(' · ')}
+          </p>
         </div>
 
         <div className="sm:ml-auto flex items-center gap-2">

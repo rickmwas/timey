@@ -162,24 +162,19 @@ export function useTimetable() {
         setLastSyncedAt(new Date());
         setIsOffline(false);
       } else {
-        // Fallback to mock if API returns empty non-items structure
-        const mocks = getMockEntries();
-        setEntries(mocks);
+        setEntries([]);
       }
     } catch (err: any) {
-      console.warn('[Timy Offline Cache] Failed to fetch live timetable, falling back to cache/mock:', err?.message);
       setIsOffline(true);
-      setError(err?.message || 'Offline mode active');
+      setError(err?.message || 'Unable to load timetable');
 
-      // Use stored cache if available
+      // Use stored cache from a previous live sync if available
       const cached = getStoredCache();
       if (cached.entries.length > 0) {
         setEntries(cached.entries);
         if (cached.timestamp) setLastSyncedAt(new Date(cached.timestamp));
       } else {
-        // Otherwise use mock data
-        const mocks = getMockEntries();
-        setEntries(mocks);
+        setEntries([]);
       }
     } finally {
       setIsLoading(false);

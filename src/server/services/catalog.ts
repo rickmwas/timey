@@ -68,6 +68,20 @@ export async function listCohorts() {
   }));
 }
 
+export async function listLecturers() {
+  return db.user.findMany({
+    where: { role: "LECTURER", status: "ACTIVE" },
+    orderBy: { fullName: "asc" },
+    select: {
+      id: true,
+      fullName: true,
+      institutionalId: true,
+      email: true,
+      departmentId: true,
+    },
+  });
+}
+
 export async function listCourses() {
   const courses = await db.course.findMany({
     where: { isActive: true },

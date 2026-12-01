@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { failureResponse, successResponse } from "@/server/http/responses";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     await db.$queryRaw`SELECT 1`;

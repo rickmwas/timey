@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { Calendar, Clock, MapPin, Users, BookOpen, AlertTriangle, CheckCircle, WifiOff, X } from "lucide-react";
 import { Layout } from "../../components/layout/Layout";
 import { Card } from "../../components/ui/Card";
@@ -21,6 +21,22 @@ const weekdays: Day[] = [
   "FRIDAY",
 ];
 
+function dateForDayInSameWeek(baseDateIso: string, targetDay: Day): string {
+  const dayIndex: Record<Day, number> = {
+    MONDAY: 1,
+    TUESDAY: 2,
+    WEDNESDAY: 3,
+    THURSDAY: 4,
+    FRIDAY: 5,
+    SATURDAY: 6,
+  };
+  const base = new Date(`${baseDateIso}T00:00:00.000Z`);
+  if (Number.isNaN(base.getTime())) return baseDateIso;
+  const diff = dayIndex[targetDay] - base.getUTCDay();
+  base.setUTCDate(base.getUTCDate() + diff);
+  return base.toISOString().slice(0, 10);
+}
+
 export function LecturerTimetable() {
   const { user, mode } = useAuth();
   const { entries, isLoading, isOffline, lastSyncedAt, refresh } = useTimetable();
@@ -37,10 +53,35 @@ export function LecturerTimetable() {
   const [actionReason, setActionReason] = useState<string>("");
   const [venues, setVenues] = useState<Venue[]>([]);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [validationResult, setValidationResult] = useState<{ valid: boolean; conflicts: Array<{ description: string }> } | null>(null);
+  const [validationResult, setValidationResult] = useState<{ valid: boolean; conflicts: Array<{ type?: string; details?: string; description?: string }> } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [handledDeepLink, setHandledDeepLink] = useState<boolean>(false);
+
+  const handleOpenReschedule = useCallback((entry: TimetableEntry) => {
+    setActiveEntry(entry);
+    setModalType("reschedule");
+    setRescheduleDay(entry.day);
+    setRescheduleStartTime(entry.startTime);
+    setRescheduleEndTime(entry.endTime);
+    setRescheduleVenueId(entry.venue.id);
+    setActionReason("");
+    setValidationResult(null);
+    setActionError(null);
+    setActionSuccess(null);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    setRescheduleDate(entry.occurrenceDate || dateForDayInSameWeek(todayStr, entry.day));
+  }, []);
+
+  const handleOpenCancel = useCallback((entry: TimetableEntry) => {
+    setActiveEntry(entry);
+    setModalType("cancel");
+    setActionReason("");
+    setActionError(null);
+    setActionSuccess(null);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    setRescheduleDate(entry.occurrenceDate || dateForDayInSameWeek(todayStr, entry.day));
+  }, []);
 
   // Open reschedule/cancel modal automatically when navigated from LecturerDashboard
   useEffect(() => {
@@ -60,7 +101,7 @@ export function LecturerTimetable() {
     } else {
       handleOpenCancel(target);
     }
-  }, [entries, handledDeepLink]);
+  }, [entries, handledDeepLink, handleOpenCancel, handleOpenReschedule]);
 
   // Load venues for selector
   useEffect(() => {
@@ -100,65 +141,28 @@ export function LecturerTimetable() {
   const totalCohorts = new Set(myEntries.map((entry) => entry.cohortId || entry.cohort.code)).size;
   const totalVenues = new Set(myEntries.map((entry) => entry.venueId || entry.venue.code)).size;
 
-  function dateForDayInSameWeek(baseDateIso: string, targetDay: Day): string {
-    const dayIndex: Record<Day, number> = {
-      MONDAY: 1,
-      TUESDAY: 2,
-      WEDNESDAY: 3,
-      THURSDAY: 4,
-      FRIDAY: 5,
-      SATURDAY: 6,
-    };
-    const base = new Date(`${baseDateIso}T00:00:00.000Z`);
-    if (Number.isNaN(base.getTime())) return baseDateIso;
-    const diff = dayIndex[targetDay] - base.getUTCDay();
-    base.setUTCDate(base.getUTCDate() + diff);
-    return base.toISOString().slice(0, 10);
-  }
-
-  function handleOpenReschedule(entry: TimetableEntry) {
-    setActiveEntry(entry);
-    setModalType("reschedule");
-    setRescheduleDay(entry.day);
-    setRescheduleStartTime(entry.startTime);
-    setRescheduleEndTime(entry.endTime);
-    setRescheduleVenueId(entry.venue.id);
-    setActionReason("");
-    setValidationResult(null);
-    setActionError(null);
-    setActionSuccess(null);
-    const todayStr = new Date().toISOString().slice(0, 10);
-    setRescheduleDate(entry.occurrenceDate || dateForDayInSameWeek(todayStr, entry.day));
-  }
-
-  function handleOpenCancel(entry: TimetableEntry) {
-    setActiveEntry(entry);
-    setModalType("cancel");
-    setActionReason("");
-    setActionError(null);
-    setActionSuccess(null);
-    const todayStr = new Date().toISOString().slice(0, 10);
-    setRescheduleDate(entry.occurrenceDate || dateForDayInSameWeek(todayStr, entry.day));
-  }
-
   async function handleCheckConflicts() {
     if (!activeEntry) return;
     setActionError(null);
     try {
       const res = await apiClient.timetables.validateSlot({
-        periodId: activeEntry.cohort?.id || "default-period",
-        offeringId: activeEntry.courseId || activeEntry.course.id,
+        id: activeEntry.id,
+        cohortId: activeEntry.cohortId || activeEntry.cohort?.id || "",
         lecturerId: activeEntry.lecturerId || user?.id || "",
         venueId: rescheduleVenueId || activeEntry.venue.id,
         day: rescheduleDay,
         startTime: rescheduleStartTime,
         endTime: rescheduleEndTime,
-        excludeEntryId: activeEntry.id,
       });
-      setValidationResult(res);
+      setValidationResult({
+        valid: res.valid,
+        conflicts: (res.conflicts ?? []).map((c) => ({
+          ...c,
+          description: c.description || c.details || c.type,
+        })),
+      });
     } catch {
-      // Mock validation pass if server offline
-      setValidationResult({ valid: true, conflicts: [] });
+      setActionError("Unable to validate slot conflicts with the server.");
     }
   }
 

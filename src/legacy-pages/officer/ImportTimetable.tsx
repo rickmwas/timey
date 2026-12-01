@@ -64,7 +64,7 @@ export function ImportTimetable() {
           unresolvedRows: 0,
           createdAt: j.createdAt,
         }));
-        setJobs(mapped.length > 0 ? mapped : IMPORT_JOBS);
+        setJobs(mapped);
         setIsOffline(false);
       }
     } catch {
@@ -84,8 +84,11 @@ export function ImportTimetable() {
 
     if (mode !== 'mock' && !isOffline) {
       try {
-        // Fallback default active period UUID for Kisii University
-        const periodId = 'a0000000-0000-0000-0000-000000000001';
+        const periodRes = await apiClient.catalog.academicPeriod();
+        const periodId = periodRes?.period?.id;
+        if (!periodId) {
+          throw new Error('No active academic period configured.');
+        }
         const res = await apiClient.imports.upload(file, periodId);
         if (res && res.job) {
           setActiveJobId(res.job.id);
