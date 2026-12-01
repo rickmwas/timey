@@ -69,7 +69,7 @@ describe("scoped announcements", () => {
         content: "The class will use the east entrance.",
         offeringId: ids.offering,
         priority: AnnouncementPriority.URGENT,
-        expiresAt: "2026-12-01T12:00:00.000Z",
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       });
       createdIds.push(announcement.id);
       await expect(createAnnouncement({ ...actor, id: ids.otherLecturer }, {

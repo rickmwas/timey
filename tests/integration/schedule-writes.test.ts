@@ -146,12 +146,14 @@ describe("schedule write concurrency", () => {
         cursor: undefined,
         limit: 25,
       };
+      const successfulIndex = results.findIndex((result) => result.status === "fulfilled");
+      const expectedEffectiveDate = successfulIndex === 0 ? "2026-10-12" : "2026-10-19";
       const rescheduledSchedule = await readEffectiveTimetable(studentActor, readQuery);
       expect(rescheduledSchedule.items).toEqual(expect.arrayContaining([
         expect.objectContaining({
           entryId: ids.entry,
           occurrenceDate: "2026-10-05",
-          effectiveDate: "2026-10-12",
+          effectiveDate: expectedEffectiveDate,
           status: "RESCHEDULED",
         }),
       ]));
@@ -161,7 +163,6 @@ describe("schedule write concurrency", () => {
       );
       expect(otherCohortSchedule.items).toHaveLength(0);
 
-      const successfulIndex = results.findIndex((result) => result.status === "fulfilled");
       const replay = await writeScheduleChange(
         "reschedule",
         ids.entry,
