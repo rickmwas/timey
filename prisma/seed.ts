@@ -128,6 +128,36 @@ async function main() {
     create: { code: "COMP 315", title: "Distributed Systems & Cloud Computing", departmentId: department.id, credits: 3 },
   });
 
+  const courseSoen205 = await prisma.course.upsert({
+    where: { code: "SOEN 205" },
+    update: { title: "Object-Oriented Analysis & Design", departmentId: department.id, credits: 3, isActive: true },
+    create: { code: "SOEN 205", title: "Object-Oriented Analysis & Design", departmentId: department.id, credits: 3 },
+  });
+
+  const courseComp224 = await prisma.course.upsert({
+    where: { code: "COMP 224" },
+    update: { title: "Database Management Systems", departmentId: department.id, credits: 3, isActive: true },
+    create: { code: "COMP 224", title: "Database Management Systems", departmentId: department.id, credits: 3 },
+  });
+
+  const courseBit212 = await prisma.course.upsert({
+    where: { code: "BIT 212" },
+    update: { title: "Web Application Engineering", departmentId: department.id, credits: 3, isActive: true },
+    create: { code: "BIT 212", title: "Web Application Engineering", departmentId: department.id, credits: 3 },
+  });
+
+  const courseSoen218 = await prisma.course.upsert({
+    where: { code: "SOEN 218" },
+    update: { title: "Operating Systems & Concurrency", departmentId: department.id, credits: 3, isActive: true },
+    create: { code: "SOEN 218", title: "Operating Systems & Concurrency", departmentId: department.id, credits: 3 },
+  });
+
+  const courseComp230 = await prisma.course.upsert({
+    where: { code: "COMP 230" },
+    update: { title: "Computer Networks & Security", departmentId: department.id, credits: 3, isActive: true },
+    create: { code: "COMP 230", title: "Computer Networks & Security", departmentId: department.id, credits: 3 },
+  });
+
   // 5. Venues
   const venueLh26 = await prisma.venue.upsert({
     where: { code: "LH_26" },
@@ -234,6 +264,36 @@ async function main() {
     create: { courseId: courseComp315.id, cohortId: cohortCs.id, periodId: period.id },
   });
 
+  const offeringSoen205 = await prisma.courseOffering.upsert({
+    where: { courseId_cohortId_periodId: { courseId: courseSoen205.id, cohortId: cohortSe.id, periodId: period.id } },
+    update: { isActive: true },
+    create: { courseId: courseSoen205.id, cohortId: cohortSe.id, periodId: period.id },
+  });
+
+  const offeringComp224 = await prisma.courseOffering.upsert({
+    where: { courseId_cohortId_periodId: { courseId: courseComp224.id, cohortId: cohortSe.id, periodId: period.id } },
+    update: { isActive: true },
+    create: { courseId: courseComp224.id, cohortId: cohortSe.id, periodId: period.id },
+  });
+
+  const offeringBit212 = await prisma.courseOffering.upsert({
+    where: { courseId_cohortId_periodId: { courseId: courseBit212.id, cohortId: cohortSe.id, periodId: period.id } },
+    update: { isActive: true },
+    create: { courseId: courseBit212.id, cohortId: cohortSe.id, periodId: period.id },
+  });
+
+  const offeringSoen218 = await prisma.courseOffering.upsert({
+    where: { courseId_cohortId_periodId: { courseId: courseSoen218.id, cohortId: cohortSe.id, periodId: period.id } },
+    update: { isActive: true },
+    create: { courseId: courseSoen218.id, cohortId: cohortSe.id, periodId: period.id },
+  });
+
+  const offeringComp230 = await prisma.courseOffering.upsert({
+    where: { courseId_cohortId_periodId: { courseId: courseComp230.id, cohortId: cohortSe.id, periodId: period.id } },
+    update: { isActive: true },
+    create: { courseId: courseComp230.id, cohortId: cohortSe.id, periodId: period.id },
+  });
+
   // 9. Timetable Entries
   const timetableSlots = [
     {
@@ -276,6 +336,61 @@ async function main() {
       venueId: venueMacAud.id,
       day: DayOfWeek.THURSDAY,
       startTime: "08:00",
+      endTime: "11:00",
+      status: "ACTIVE" as const,
+      version: 1,
+    },
+    {
+      offeringId: offeringSoen205.id,
+      periodId: period.id,
+      lecturerId: users.LECTURER,
+      venueId: venueLh28.id,
+      day: DayOfWeek.MONDAY,
+      startTime: "14:00",
+      endTime: "16:00",
+      status: "ACTIVE" as const,
+      version: 1,
+    },
+    {
+      offeringId: offeringComp224.id,
+      periodId: period.id,
+      lecturerId: users.LECTURER,
+      venueId: venueLab1.id,
+      day: DayOfWeek.TUESDAY,
+      startTime: "08:00",
+      endTime: "10:00",
+      status: "ACTIVE" as const,
+      version: 1,
+    },
+    {
+      offeringId: offeringBit212.id,
+      periodId: period.id,
+      lecturerId: users.LECTURER,
+      venueId: venueLh26.id,
+      day: DayOfWeek.WEDNESDAY,
+      startTime: "09:00",
+      endTime: "11:00",
+      status: "ACTIVE" as const,
+      version: 1,
+    },
+    {
+      offeringId: offeringSoen218.id,
+      periodId: period.id,
+      lecturerId: users.LECTURER,
+      venueId: venueLh26.id,
+      day: DayOfWeek.THURSDAY,
+      startTime: "14:00",
+      endTime: "16:00",
+      status: "ACTIVE" as const,
+      version: 1,
+    },
+    {
+      offeringId: offeringComp230.id,
+      periodId: period.id,
+      lecturerId: users.LECTURER,
+      venueId: venueLh28.id,
+      day: DayOfWeek.FRIDAY,
+      startTime: "09:00",
       endTime: "11:00",
       status: "ACTIVE" as const,
       version: 1,
