@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Clock, BookOpen, MapPin, Users, Calendar, WifiOff } from 'lucide-react';
 import { Layout } from '../../components/layout/Layout';
 import { Card, StatCard } from '../../components/ui/Card';
@@ -13,6 +14,7 @@ import { getTodayDay, DAY_LABELS, timeAgo } from '../../lib/utils';
 import type { Day } from '../../types';
 
 export function LecturerDashboard() {
+  const router = useRouter();
   const { user } = useAuth();
   const { entries, todayEntries, isLoading, isOffline, lastSyncedAt } = useTimetable();
   const { notifications } = useNotifications();
@@ -100,7 +102,15 @@ export function LecturerDashboard() {
                 <p className="text-slate-400 text-sm">No classes on {DAY_LABELS[selectedDay]}</p>
               </Card>
             ) : (
-              dayEntries.map(e => <TimetableCard key={e.id} entry={e} />)
+              dayEntries.map(e => (
+                <TimetableCard
+                  key={e.id}
+                  entry={e}
+                  showActions={!isOffline}
+                  onReschedule={() => router.push(`/timetable?action=reschedule&entryId=${encodeURIComponent(e.id)}`)}
+                  onCancel={() => router.push(`/timetable?action=cancel&entryId=${encodeURIComponent(e.id)}`)}
+                />
+              ))
             )}
           </div>
         </div>
