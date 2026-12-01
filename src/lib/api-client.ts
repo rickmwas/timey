@@ -107,6 +107,10 @@ export const apiClient = {
   // Academic Catalog
   catalog: {
     cohorts: () => apiFetch<{ items: any[] }>("/api/v1/catalog/cohorts"),
+    courses: () => apiFetch<{ items: any[] }>("/api/v1/catalog/courses"),
+    departments: () => apiFetch<{ items: any[] }>("/api/v1/catalog/departments"),
+    lecturers: () => apiFetch<{ items: any[] }>("/api/v1/catalog/lecturers"),
+    academicPeriod: () => apiFetch<{ period: any }>("/api/v1/catalog/academic-period"),
   },
 
   // Timetables & Scheduling
@@ -117,16 +121,17 @@ export const apiClient = {
     },
 
     validateSlot: (slotData: {
-      periodId: string;
-      offeringId: string;
+      id?: string;
+      periodId?: string;
+      offeringId?: string;
+      cohortId: string;
       lecturerId: string;
       venueId: string;
       day: string;
       startTime: string;
       endTime: string;
-      excludeEntryId?: string;
     }) =>
-      apiFetch<{ valid: boolean; conflicts: Array<{ type: string; description: string; blocking: boolean }> }>(
+      apiFetch<{ valid: boolean; conflicts: Array<{ type: string; details?: string; description?: string }> }>(
         "/api/v1/timetables/validate-slot",
         {
           method: "POST",
@@ -143,23 +148,38 @@ export const apiClient = {
     },
 
     create: (data: {
-      periodId: string;
-      offeringId: string;
+      periodId?: string;
+      offeringId?: string;
+      courseId?: string;
+      cohortId?: string;
       lecturerId: string;
       venueId: string;
       day: string;
       startTime: string;
       endTime: string;
+      reason?: string;
     }) =>
-      apiFetch<any>("/api/v1/timetable-entries", {
+      apiFetch<{ entry: any }>("/api/v1/timetable-entries", {
         method: "POST",
         body: JSON.stringify(data),
       }),
 
     get: (id: string) => apiFetch<any>(`/api/v1/timetable-entries/${id}`),
 
-    update: (id: string, data: Partial<{ lecturerId: string; venueId: string; day: string; startTime: string; endTime: string }>) =>
-      apiFetch<any>(`/api/v1/timetable-entries/${id}`, {
+    update: (
+      id: string,
+      data: Partial<{
+        lecturerId: string;
+        venueId: string;
+        day: string;
+        startTime: string;
+        endTime: string;
+        status: "ACTIVE" | "ARCHIVED";
+        expectedVersion: number;
+        reason: string;
+      }>
+    ) =>
+      apiFetch<{ entry: any }>(`/api/v1/timetable-entries/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),

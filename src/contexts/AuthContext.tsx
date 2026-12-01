@@ -108,13 +108,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err: any) {
         if (cancelled) return;
-        // If 401 unauthenticated, clear if we don't have an intentional mock session
+        // If 401 unauthenticated, clear cached user unless explicit demo mode is enabled
         if (err instanceof ApiError && err.status === 401) {
-          // If cached user was not mock, clear it
+          const isDemoEnabled = process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'true';
           const cached = getCachedUser();
-          if (cached && !DEMO_ACCOUNTS.some(a => a.identifier === cached.identifier)) {
+          if (!isDemoEnabled || !cached || !DEMO_ACCOUNTS.some(a => a.identifier === cached.identifier)) {
             setUser(null);
             persistUser(null);
+          } else {
+            setMode('mock');
           }
         } else {
           setSessionError(err instanceof Error ? err.message : "Could not verify your session");
@@ -159,42 +161,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: true };
       }
     } catch (err: any) {
-      // If 401 or specific client rejection, check if DEMO fallback applies
-      const isNetworkOrServer = !err.status || err.status >= 500 || err.status === 404;
-
-      if (!isNetworkOrServer && err.status === 401) {
-        // Direct password mismatch or unknown user in live DB.
-        // Also check demo accounts in case user tests demo credentials while DB isn't seeded with them
-        const demo = DEMO_ACCOUNTS.find(a => a.identifier === identifier && a.password === password);
-        if (!demo) {
-          return { success: false, error: err.message || 'Invalid identifier or password.' };
+      const isDemoEnabled = process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'true';
+      if (isDemoEnabled) {
+        const demoAccount = DEMO_ACCOUNTS.find(
+          a => a.identifier.toLowerCase() === identifier.toLowerCase() && a.password === password
+        );
+        if (demoAccount) {
+          const dbUser = USERS.find(u => u.identifier.toLowerCase() === identifier.toLowerCase());
+          const authUser: AuthUser = {
+            id: dbUser?.id || `demo-${demoAccount.identifier}`,
+            identifier: demoAccount.identifier,
+            name: demoAccount.name,
+            email: dbUser?.email || `${demoAccount.identifier.toLowerCase().replace(/[^a-z0-9]/g, '')}@kisii.ac.ke`,
+            role: demoAccount.role as Role,
+            cohortId: dbUser?.cohortId || (demoAccount.role === 'STUDENT' ? 'c1' : undefined),
+          };
+          setUser(authUser);
+          persistUser(authUser);
+          setMode('mock');
+          return { success: true };
         }
-      }
-
-      // 2. Dual-mode fallback to DEMO_ACCOUNTS
-      const demoAccount = DEMO_ACCOUNTS.find(
-        a => a.identifier.toLowerCase() === identifier.toLowerCase() && a.password === password
-      );
-      if (demoAccount) {
-        const dbUser = USERS.find(u => u.identifier.toLowerCase() === identifier.toLowerCase());
-        const authUser: AuthUser = {
-          id: dbUser?.id || `demo-${demoAccount.identifier}`,
-          identifier: demoAccount.identifier,
-          name: demoAccount.name,
-          email: dbUser?.email || `${demoAccount.identifier.toLowerCase().replace(/[^a-z0-9]/g, '')}@kisii.ac.ke`,
-          role: demoAccount.role as Role,
-          cohortId: dbUser?.cohortId || (demoAccount.role === 'STUDENT' ? 'c1' : undefined),
-        };
-        setUser(authUser);
-        persistUser(authUser);
-        setMode('mock');
-        console.warn(`[Timy Dual-Mode] Authenticated as ${authUser.name} using offline demo credentials.`);
-        return { success: true };
       }
 
       return {
         success: false,
-        error: err.message || 'Unable to authenticate. Please check your credentials or connection.',
+        error: err.message || 'Invalid identifier or password.',
       };
     }
 
