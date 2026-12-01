@@ -82,7 +82,8 @@ export function TimetableManagement() {
     if (mode !== 'mock' && !isOffline) {
       try {
         await apiClient.timetableEntries.cancel(entryId, {
-          occurrenceDate: new Date().toISOString().slice(0, 10),
+          occurrenceDate: selectedEntry.occurrenceDate || new Date().toISOString().slice(0, 10),
+          expectedVersion: selectedEntry.version ?? 1,
           reason: cancelReason,
         });
       } catch (e) {
@@ -137,10 +138,10 @@ export function TimetableManagement() {
     if (mode !== 'mock' && !isOffline) {
       try {
         await apiClient.timetableEntries.reschedule(entryId, {
-          occurrenceDate: new Date().toISOString().slice(0, 10),
-          replacementDay: newDay,
-          replacementStartTime: newStartTime,
-          replacementEndTime: newEndTime,
+          occurrenceDate: selectedEntry.occurrenceDate || new Date().toISOString().slice(0, 10),
+          expectedVersion: selectedEntry.version ?? 1,
+          startTime: newStartTime,
+          endTime: newEndTime,
           reason: 'Rescheduled by timetable officer',
         });
       } catch (e) {
