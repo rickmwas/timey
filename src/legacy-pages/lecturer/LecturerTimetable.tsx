@@ -40,6 +40,27 @@ export function LecturerTimetable() {
   const [validationResult, setValidationResult] = useState<{ valid: boolean; conflicts: Array<{ description: string }> } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [handledDeepLink, setHandledDeepLink] = useState<boolean>(false);
+
+  // Open reschedule/cancel modal automatically when navigated from LecturerDashboard
+  useEffect(() => {
+    if (handledDeepLink || typeof window === "undefined" || entries.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const action = params.get("action");
+    const entryId = params.get("entryId");
+    if (!entryId || (action !== "reschedule" && action !== "cancel")) return;
+
+    const target = entries.find((e) => e.id === entryId);
+    if (!target) return;
+
+    setHandledDeepLink(true);
+    setSelectedDay(target.status === "RESCHEDULED" && target.rescheduledDay ? target.rescheduledDay : target.day);
+    if (action === "reschedule") {
+      handleOpenReschedule(target);
+    } else {
+      handleOpenCancel(target);
+    }
+  }, [entries, handledDeepLink]);
 
   // Load venues for selector
   useEffect(() => {
