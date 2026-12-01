@@ -79,6 +79,22 @@ export function LecturerTimetable() {
   const totalCohorts = new Set(myEntries.map((entry) => entry.cohortId || entry.cohort.code)).size;
   const totalVenues = new Set(myEntries.map((entry) => entry.venueId || entry.venue.code)).size;
 
+  function dateForDayInSameWeek(baseDateIso: string, targetDay: Day): string {
+    const dayIndex: Record<Day, number> = {
+      MONDAY: 1,
+      TUESDAY: 2,
+      WEDNESDAY: 3,
+      THURSDAY: 4,
+      FRIDAY: 5,
+      SATURDAY: 6,
+    };
+    const base = new Date(`${baseDateIso}T00:00:00.000Z`);
+    if (Number.isNaN(base.getTime())) return baseDateIso;
+    const diff = dayIndex[targetDay] - base.getUTCDay();
+    base.setUTCDate(base.getUTCDate() + diff);
+    return base.toISOString().slice(0, 10);
+  }
+
   function handleOpenReschedule(entry: TimetableEntry) {
     setActiveEntry(entry);
     setModalType("reschedule");
@@ -91,7 +107,7 @@ export function LecturerTimetable() {
     setActionError(null);
     setActionSuccess(null);
     const todayStr = new Date().toISOString().slice(0, 10);
-    setRescheduleDate(todayStr);
+    setRescheduleDate(entry.occurrenceDate || dateForDayInSameWeek(todayStr, entry.day));
   }
 
   function handleOpenCancel(entry: TimetableEntry) {
@@ -101,7 +117,7 @@ export function LecturerTimetable() {
     setActionError(null);
     setActionSuccess(null);
     const todayStr = new Date().toISOString().slice(0, 10);
-    setRescheduleDate(todayStr);
+    setRescheduleDate(entry.occurrenceDate || dateForDayInSameWeek(todayStr, entry.day));
   }
 
   async function handleCheckConflicts() {
@@ -135,13 +151,16 @@ export function LecturerTimetable() {
 
     try {
       if (mode !== "mock") {
+        const occurrenceDate = rescheduleDate || activeEntry.occurrenceDate || dateForDayInSameWeek(new Date().toISOString().slice(0, 10), activeEntry.day);
+        const replacementDate = dateForDayInSameWeek(occurrenceDate, rescheduleDay);
         await apiClient.timetableEntries.reschedule(activeEntry.id, {
-          occurrenceDate: rescheduleDate || new Date().toISOString().slice(0, 10),
-          replacementDay: rescheduleDay,
-          replacementStartTime: rescheduleStartTime,
-          replacementEndTime: rescheduleEndTime,
-          replacementVenueId: rescheduleVenueId || undefined,
-          reason: actionReason,
+          occurrenceDate,
+          expectedVersion: activeEntry.version ?? 1,
+          replacementDate,
+          startTime: rescheduleStartTime,
+          endTime: rescheduleEndTime,
+          venueId: rescheduleVenueId || undefined,
+          reason: actionReason.trim(),
         });
       }
       setActionSuccess("Class successfully rescheduled and students notified.");
@@ -167,9 +186,11 @@ export function LecturerTimetable() {
 
     try {
       if (mode !== "mock") {
+        const occurrenceDate = rescheduleDate || activeEntry.occurrenceDate || dateForDayInSameWeek(new Date().toISOString().slice(0, 10), activeEntry.day);
         await apiClient.timetableEntries.cancel(activeEntry.id, {
-          occurrenceDate: rescheduleDate || new Date().toISOString().slice(0, 10),
-          reason: actionReason,
+          occurrenceDate,
+          expectedVersion: activeEntry.version ?? 1,
+          reason: actionReason.trim(),
         });
       }
       setActionSuccess("Class successfully cancelled and students notified.");
@@ -295,20 +316,18 @@ export function LecturerTimetable() {
               <button
                 key={day}
                 onClick={() => setSelectedDay(day)}
-                className={`flex-shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  selectedDay === day
-                    ? "bg-[#1a2f5c] text-white"
-                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                }`}
+                className={`flex-shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${selectedDay === day
+                  ? "bg-[#1a2f5c] text-white"
+                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                  }`}
               >
                 {DAY_LABELS[day].slice(0, 3)}
                 {count > 0 && (
                   <span
-                    className={`ml-2 text-xs ${
-                      selectedDay === day
-                        ? "text-blue-100"
-                        : "text-slate-400"
-                    }`}
+                    className={`ml-2 text-xs ${selectedDay === day
+                      ? "text-blue-100"
+                      : "text-slate-400"
+                      }`}
                   >
                     {count}
                   </span>
@@ -380,11 +399,10 @@ export function LecturerTimetable() {
                   <button
                     key={day}
                     onClick={() => setSelectedDay(day)}
-                    className={`w-full flex items-center gap-3 p-3 rounded-lg text-left transition-colors ${
-                      selectedDay === day
-                        ? "bg-blue-50 border border-blue-100"
-                        : "bg-slate-50 hover:bg-slate-100"
-                    }`}
+                    className={`w-full flex items-center gap-3 p-3 rounded-lg text-left transition-colors ${selectedDay === day
+                      ? "bg-blue-50 border border-blue-100"
+                      : "bg-slate-50 hover:bg-slate-100"
+                      }`}
                   >
                     <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center border border-slate-100">
                       <Calendar
@@ -400,11 +418,10 @@ export function LecturerTimetable() {
                       <p className="text-xs text-slate-500">
                         {dayCount === 0
                           ? "No classes"
-                          : `${dayCount} ${
-                              dayCount === 1
-                                ? "class"
-                                : "classes"
-                            }`}
+                          : `${dayCount} ${dayCount === 1
+                            ? "class"
+                            : "classes"
+                          }`}
                       </p>
                     </div>
 

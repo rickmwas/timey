@@ -166,30 +166,54 @@ export const apiClient = {
 
     reschedule: (id: string, data: {
       occurrenceDate: string;
+      expectedVersion: number;
       replacementDate?: string;
-      replacementDay?: string;
-      replacementStartTime: string;
-      replacementEndTime: string;
-      replacementVenueId?: string;
+      startTime?: string;
+      endTime?: string;
+      venueId?: string;
       reason: string;
       idempotencyKey?: string;
-    }) =>
-      apiFetch<any>(`/api/v1/timetable-entries/${id}/reschedule`, {
+    }) => {
+      const { idempotencyKey, ...payload } = data;
+      return apiFetch<any>(`/api/v1/timetable-entries/${id}/reschedule`, {
         method: "POST",
-        body: JSON.stringify(data),
-      }),
+        headers: {
+          "Idempotency-Key": idempotencyKey || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
+        },
+        body: JSON.stringify(payload),
+      });
+    },
 
-    cancel: (id: string, data: { occurrenceDate: string; reason: string; idempotencyKey?: string }) =>
-      apiFetch<any>(`/api/v1/timetable-entries/${id}/cancel`, {
+    cancel: (id: string, data: { occurrenceDate: string; expectedVersion: number; reason: string; idempotencyKey?: string }) => {
+      const { idempotencyKey, ...payload } = data;
+      return apiFetch<any>(`/api/v1/timetable-entries/${id}/cancel`, {
         method: "POST",
-        body: JSON.stringify(data),
-      }),
+        headers: {
+          "Idempotency-Key": idempotencyKey || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
+        },
+        body: JSON.stringify(payload),
+      });
+    },
 
-    postpone: (id: string, data: { occurrenceDate: string; reason: string; idempotencyKey?: string }) =>
-      apiFetch<any>(`/api/v1/timetable-entries/${id}/postpone`, {
+    postpone: (id: string, data: {
+      occurrenceDate: string;
+      expectedVersion: number;
+      replacementDate: string;
+      startTime?: string;
+      endTime?: string;
+      venueId?: string;
+      reason: string;
+      idempotencyKey?: string;
+    }) => {
+      const { idempotencyKey, ...payload } = data;
+      return apiFetch<any>(`/api/v1/timetable-entries/${id}/postpone`, {
         method: "POST",
-        body: JSON.stringify(data),
-      }),
+        headers: {
+          "Idempotency-Key": idempotencyKey || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
+        },
+        body: JSON.stringify(payload),
+      });
+    },
   },
 
   // Venues & Availability

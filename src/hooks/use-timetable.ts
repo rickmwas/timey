@@ -16,6 +16,9 @@ export function normalizeTimetableEntry(item: any): TimetableEntry {
 
   return {
     id: item.entryId || item.id || `entry-${Math.random().toString(36).substring(2, 9)}`,
+    occurrenceDate: item.occurrenceDate,
+    effectiveDate: item.effectiveDate,
+    version: typeof item.version === 'number' ? item.version : 1,
     courseId: rawCourse.id || item.courseId || '',
     course: {
       id: rawCourse.id || '',
