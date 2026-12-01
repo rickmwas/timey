@@ -243,10 +243,23 @@ describe("timetable entry write lifecycle and conflict enforcement", () => {
       expect(patchedBody.data.entry.version).toBe(2);
       expect(patchedBody.data.entry.day).toBe("TUESDAY");
 
+      const [recipientNotifications, outboxEvents] = await Promise.all([
+        db.notification.findMany({ where: { recipientId: { in: [ids.student, ids.lecturerA] } } }),
+        db.outboxEvent.findMany({ where: { aggregateType: "ScheduleChange", eventType: "SCHEDULE_MUTATION" } }),
+      ]);
+      expect(recipientNotifications.length).toBeGreaterThanOrEqual(2);
+      expect(outboxEvents.some((evt) => (evt.payload as { entryId?: string })?.entryId === entryId)).toBe(true);
+
       // 6. Archive entry
       const archived = await updateTimetableEntry(entryId, { status: SlotStatus.ARCHIVED, expectedVersion: 2 }, officerActor);
       expect(archived.status).toBe(SlotStatus.ARCHIVED);
     } finally {
+      const changes = await db.scheduleChange.findMany({ where: { actorId: ids.officer }, select: { id: true } });
+      const changeIds = changes.map((c) => c.id);
+      await db.notification.deleteMany({ where: { recipientId: { in: [ids.student, ids.lecturerA, ids.lecturerB] } } });
+      if (changeIds.length > 0) {
+        await db.outboxEvent.deleteMany({ where: { aggregateId: { in: changeIds } } });
+      }
       await db.auditLog.deleteMany({ where: { actorId: { in: [ids.officer, ids.student] } } });
       await db.scheduleChange.deleteMany({ where: { actorId: ids.officer } });
       await db.timetableEntry.deleteMany({ where: { periodId: ids.period } });

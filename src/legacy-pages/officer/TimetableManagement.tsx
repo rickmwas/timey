@@ -11,8 +11,34 @@ import { TimetableStatusBadge } from '../../components/ui/StatusBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiClient, ApiError } from '../../lib/api-client';
 import { normalizeTimetableEntry } from '../../hooks/use-timetable';
+import { TIMETABLE_ENTRIES, COURSES, COHORTS, VENUES } from '../../data/mock';
 import { DAY_LABELS, formatTime, DAY_ORDER } from '../../lib/utils';
 import type { TimetableEntry, Day } from '../../types';
+
+const DAY_INDEX: Record<Day, number> = {
+  MONDAY: 1,
+  TUESDAY: 2,
+  WEDNESDAY: 3,
+  THURSDAY: 4,
+  FRIDAY: 5,
+  SATURDAY: 6,
+};
+
+function dateForDayInSameWeek(baseDateIso: string, targetDay: Day): string {
+  const base = new Date(`${baseDateIso}T00:00:00.000Z`);
+  if (Number.isNaN(base.getTime())) return baseDateIso;
+  const diff = DAY_INDEX[targetDay] - base.getUTCDay();
+  base.setUTCDate(base.getUTCDate() + diff);
+  return base.toISOString().slice(0, 10);
+}
+
+function dayFromIsoDate(dateIso: string): Day | null {
+  const parsed = new Date(`${dateIso}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const utcDay = parsed.getUTCDay();
+  const match = (Object.entries(DAY_INDEX) as Array<[Day, number]>).find(([, idx]) => idx === utcDay);
+  return match ? match[0] : null;
+}
 
 interface CatalogCourse {
   id: string;
@@ -65,6 +91,8 @@ export function TimetableManagement() {
   const [cancelReason, setCancelReason] = useState('');
   const [newVenueId, setNewVenueId] = useState('');
   const [newDay, setNewDay] = useState<Day>('MONDAY');
+  const [rescheduleReplacementDate, setRescheduleReplacementDate] = useState('');
+  const [rescheduleReason, setRescheduleReason] = useState('Rescheduled by timetable officer');
   const [newStartTime, setNewStartTime] = useState('');
   const [newEndTime, setNewEndTime] = useState('');
 
@@ -78,6 +106,8 @@ export function TimetableManagement() {
   const [createEndTime, setCreateEndTime] = useState('10:00');
   const [slotConflicts, setSlotConflicts] = useState<Array<{ type: string; details?: string }>>([]);
   const [slotValidated, setSlotValidated] = useState(false);
+  const [slotValidating, setSlotValidating] = useState(false);
+  const [slotValidationError, setSlotValidationError] = useState<string | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -87,6 +117,28 @@ export function TimetableManagement() {
   const fetchAll = useCallback(async () => {
     setIsLoading(true);
     if (mode === 'mock') {
+      setEntries(TIMETABLE_ENTRIES);
+      setCourses(COURSES.map(c => ({ id: c.id, code: c.code, title: c.title })));
+      setCohorts(COHORTS.map(c => ({ id: c.id, code: c.code, name: c.name })));
+      setVenues(VENUES.filter(v => v.active).map(v => ({
+        id: v.id,
+        code: v.code,
+        name: v.name,
+        building: v.building,
+        capacity: v.capacity,
+        isActive: v.active,
+      })));
+      const demoLecturers = Array.from(
+        new Map(
+          TIMETABLE_ENTRIES.map(e => [
+            e.lecturer.id,
+            { id: e.lecturer.id, fullName: e.lecturer.name, institutionalId: e.lecturer.identifier },
+          ])
+        ).values()
+      );
+      setLecturers(demoLecturers);
+      setActivePeriod({ id: 'mock-period', name: 'Demo Academic Period' });
+      setIsOffline(false);
       setIsLoading(false);
       return;
     }
@@ -123,15 +175,31 @@ export function TimetableManagement() {
     if (!showNewModal || !createCohortId || !createLecturerId || !createVenueId || !createStartTime || !createEndTime) {
       setSlotConflicts([]);
       setSlotValidated(false);
+      setSlotValidating(false);
+      setSlotValidationError(null);
       return;
     }
     if (createEndTime <= createStartTime) {
       setSlotConflicts([{ type: 'INVALID_TIME', details: 'End time must be later than start time.' }]);
       setSlotValidated(false);
+      setSlotValidating(false);
+      setSlotValidationError(null);
+      return;
+    }
+
+    if (mode === 'mock') {
+      setSlotConflicts([]);
+      setSlotValidated(true);
+      setSlotValidating(false);
+      setSlotValidationError(null);
       return;
     }
 
     let cancelled = false;
+    setSlotValidating(true);
+    setSlotValidated(false);
+    setSlotValidationError(null);
+
     const timer = setTimeout(async () => {
       try {
         const result = await apiClient.timetables.validateSlot({
@@ -146,10 +214,18 @@ export function TimetableManagement() {
         if (!cancelled) {
           setSlotConflicts(result.conflicts ?? []);
           setSlotValidated(true);
+          setSlotValidationError(null);
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
           setSlotValidated(false);
+          setSlotValidationError(
+            err instanceof ApiError ? err.message : 'Unable to verify slot conflicts with the server. Please retry.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setSlotValidating(false);
         }
       }
     }, 250);
@@ -158,7 +234,7 @@ export function TimetableManagement() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [showNewModal, activePeriod?.id, createCohortId, createLecturerId, createVenueId, createDay, createStartTime, createEndTime]);
+  }, [showNewModal, mode, activePeriod?.id, createCohortId, createLecturerId, createVenueId, createDay, createStartTime, createEndTime]);
 
   const filtered = entries.filter(e => {
     const matchSearch = !search ||
@@ -247,21 +323,27 @@ export function TimetableManagement() {
   }
 
   async function handleReschedule() {
-    if (!selectedEntry || !newStartTime || !newEndTime) return;
+    if (!selectedEntry || !newStartTime || !newEndTime || !rescheduleReason.trim()) return;
     setIsSubmitting(true);
     setActionError(null);
     try {
+      const occurrenceDate =
+        selectedEntry.occurrenceDate || dateForDayInSameWeek(new Date().toISOString().slice(0, 10), selectedEntry.day);
+      const replacementDate = rescheduleReplacementDate || dateForDayInSameWeek(occurrenceDate, newDay);
+
       await apiClient.timetableEntries.reschedule(selectedEntry.id, {
-        occurrenceDate: selectedEntry.occurrenceDate || new Date().toISOString().slice(0, 10),
+        occurrenceDate,
         expectedVersion: selectedEntry.version ?? 1,
+        replacementDate,
         startTime: newStartTime,
         endTime: newEndTime,
-        reason: 'Rescheduled by timetable officer',
+        reason: rescheduleReason.trim(),
       });
       setShowRescheduleModal(false);
       setSelectedEntry(null);
       setNewStartTime('');
       setNewEndTime('');
+      setRescheduleReplacementDate('');
       await fetchAll();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Failed to reschedule class occurrence.');
@@ -366,7 +448,17 @@ export function TimetableManagement() {
                       {e.status !== 'CANCELLED' && (
                         <>
                           <button
-                            onClick={() => { setActionError(null); setSelectedEntry(e); setShowRescheduleModal(true); setNewDay(e.day); setNewStartTime(e.startTime); setNewEndTime(e.endTime); }}
+                            onClick={() => {
+                              const occDate = e.occurrenceDate || dateForDayInSameWeek(new Date().toISOString().slice(0, 10), e.day);
+                              setActionError(null);
+                              setSelectedEntry(e);
+                              setNewDay(e.day);
+                              setRescheduleReplacementDate(occDate);
+                              setRescheduleReason('Rescheduled by timetable officer');
+                              setNewStartTime(e.startTime);
+                              setNewEndTime(e.endTime);
+                              setShowRescheduleModal(true);
+                            }}
                             className="p-1.5 rounded text-slate-500 hover:bg-amber-100 hover:text-amber-700 transition-colors"
                             title="Reschedule"
                           >
@@ -478,7 +570,11 @@ export function TimetableManagement() {
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setShowRescheduleModal(false)}>Cancel</Button>
-            <Button size="sm" onClick={handleReschedule} disabled={isSubmitting || !newStartTime || !newEndTime}>
+            <Button
+              size="sm"
+              onClick={handleReschedule}
+              disabled={isSubmitting || !newStartTime || !newEndTime || !rescheduleReason.trim()}
+            >
               {isSubmitting ? 'Rescheduling...' : 'Confirm Reschedule'}
             </Button>
           </>
@@ -491,16 +587,43 @@ export function TimetableManagement() {
               <p className="text-slate-500 text-xs">Original: {DAY_LABELS[selectedEntry.day]} · {formatTime(selectedEntry.startTime)} – {formatTime(selectedEntry.endTime)}</p>
             </div>
             {actionError && <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg">{actionError}</p>}
-            <Select
-              label="Day"
-              value={newDay}
-              disabled
-              onChange={e => setNewDay(e.target.value as Day)}
-              options={DAY_ORDER.map(d => ({ value: d, label: DAY_LABELS[d] }))}
-            />
+            <div className="grid grid-cols-2 gap-3">
+              <Select
+                label="New Day"
+                value={newDay}
+                onChange={e => {
+                  const nextDay = e.target.value as Day;
+                  setNewDay(nextDay);
+                  const baseOcc = selectedEntry.occurrenceDate || new Date().toISOString().slice(0, 10);
+                  setRescheduleReplacementDate(dateForDayInSameWeek(baseOcc, nextDay));
+                }}
+                options={DAY_ORDER.map(d => ({ value: d, label: DAY_LABELS[d] }))}
+              />
+              <Input
+                label="Replacement Date"
+                type="date"
+                value={rescheduleReplacementDate}
+                onChange={e => {
+                  const nextDate = e.target.value;
+                  setRescheduleReplacementDate(nextDate);
+                  const syncedDay = dayFromIsoDate(nextDate);
+                  if (syncedDay) setNewDay(syncedDay);
+                }}
+              />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <Input label="New Start Time" type="time" value={newStartTime} onChange={e => setNewStartTime(e.target.value)} />
               <Input label="New End Time" type="time" value={newEndTime} onChange={e => setNewEndTime(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-sm font-medium text-slate-700">Reason <span className="text-red-500">*</span></label>
+              <input
+                type="text"
+                value={rescheduleReason}
+                onChange={e => setRescheduleReason(e.target.value)}
+                placeholder="Reason for rescheduling..."
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3b6fd4]"
+              />
             </div>
           </div>
         )}
@@ -518,9 +641,19 @@ export function TimetableManagement() {
             <Button
               size="sm"
               onClick={handleCreateEntry}
-              disabled={isSubmitting || slotConflicts.length > 0 || !createCourseId || !createCohortId || !createLecturerId || !createVenueId}
+              disabled={
+                isSubmitting ||
+                slotValidating ||
+                !slotValidated ||
+                Boolean(slotValidationError) ||
+                slotConflicts.length > 0 ||
+                !createCourseId ||
+                !createCohortId ||
+                !createLecturerId ||
+                !createVenueId
+              }
             >
-              {isSubmitting ? 'Creating...' : 'Create Entry'}
+              {isSubmitting ? 'Creating...' : slotValidating ? 'Validating...' : 'Create Entry'}
             </Button>
           </>
         }
@@ -565,7 +698,15 @@ export function TimetableManagement() {
             <Input label="Start Time" type="time" value={createStartTime} onChange={e => setCreateStartTime(e.target.value)} />
             <Input label="End Time" type="time" value={createEndTime} onChange={e => setCreateEndTime(e.target.value)} />
           </div>
-          {slotConflicts.length > 0 ? (
+          {slotValidating ? (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
+              Checking for schedule conflicts...
+            </div>
+          ) : slotValidationError ? (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center gap-1.5">
+              <AlertTriangle size={14} /> {slotValidationError}
+            </div>
+          ) : slotConflicts.length > 0 ? (
             <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 space-y-1">
               <div className="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle size={14} /> Schedule conflicts detected:
