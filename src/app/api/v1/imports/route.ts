@@ -5,7 +5,7 @@ import { apiHandler } from "@/server/http/route";
 import { successResponse } from "@/server/http/responses";
 import { requirePermission } from "@/server/middleware/require-role";
 import { requireUser } from "@/server/middleware/require-user";
-import { ImportListQuerySchema } from "@/server/schemas/imports";
+import { ImportModeSchema, ImportListQuerySchema } from "@/server/schemas/imports";
 import { assertSameOrigin } from "@/server/security/csrf";
 import { createImport, listImports } from "@/server/services/imports";
 
@@ -22,21 +22,29 @@ export const POST = apiHandler(async (request: NextRequest) => {
   requirePermission(actor, "import:manage");
   const form = await request.formData();
   const periodId = form.get("periodId");
+  const importModeRaw = form.get("importMode");
+  const importMode = ImportModeSchema.parse(typeof importModeRaw === "string" && importModeRaw ? importModeRaw : undefined);
   const file = form.get("file");
   if (typeof periodId !== "string" || !zodUuid(periodId)) throw new AppError("INVALID_PERIOD_ID", "A valid periodId is required", 400);
-  if (!(file instanceof File)) throw new AppError("FILE_REQUIRED", "Upload a CSV or XLSX file", 400);
+  if (!(file instanceof File)) throw new AppError("FILE_REQUIRED", "Upload a CSV, XLSX, or PDF file", 400);
   const extension = file.name.toLowerCase().split(".").at(-1);
-  if (extension !== "csv" && extension !== "xlsx") throw new AppError("UNSUPPORTED_IMPORT_TYPE", "Only CSV and XLSX files are supported", 415);
+  if (extension !== "csv" && extension !== "xlsx" && extension !== "pdf") {
+    throw new AppError("UNSUPPORTED_IMPORT_TYPE", "Only CSV, XLSX, and PDF files are supported", 415);
+  }
   if (file.size === 0) throw new AppError("EMPTY_IMPORT", "The uploaded file is empty", 400);
   if (file.size > 10 * 1024 * 1024) throw new AppError("IMPORT_TOO_LARGE", "Import files must be 10 MB or smaller", 413);
   if (file.type && extension === "xlsx" && file.type !== "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
     throw new AppError("IMPORT_FILE_INVALID", "XLSX content type does not match its extension", 400);
   }
-  if (file.type && extension === "csv" && !["text/csv", "application/csv", "text/plain", "application/octet-stream"].includes(file.type)) {
+  if (file.type && extension === "pdf" && file.type !== "application/pdf") {
+    throw new AppError("IMPORT_FILE_INVALID", "PDF content type does not match its extension", 400);
+  }
+  if (file.type && extension === "csv" && !["text/csv", "application/csv", "text/plain", "application/octet-stream", "application/vnd.ms-excel"].includes(file.type)) {
     throw new AppError("IMPORT_FILE_INVALID", "CSV content type does not match its extension", 400);
   }
   const job = await createImport(actor, {
     periodId,
+    importMode,
     fileName: file.name,
     mimeType: file.type,
     contents: new Uint8Array(await file.arrayBuffer()),

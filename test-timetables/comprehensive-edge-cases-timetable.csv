@@ -1,0 +1,13 @@
+Course Code,Course Title,Venue,Day,Time,Lecturer,Cohort
+SOEN 311,Advanced Software Engineering,LH 26,Mon,07:00-09:00,Dr. Judith Ouma (Lecturer),IN16-Y2
+COMP 210,Computer Systems & Assembly,lh-28,Tue,2:00pm - 4:00pm,Judith Ouma (Lecturer),BSc Software Engineering Year 2
+SOEN 205,Object-Oriented Analysis & Design,LH 26,Mon,07:30-09:30,KSU/STAFF/4012,IN16-Y2
+COMP 315,Distributed Systems & Cloud Computing,Main Auditorium,Wed,11:00-13:00,lecturer@kisii.ac.ke,IN14-Y3
+BIT 212,Web Application Engineering,LAB_1,Wed,11:30-13:30,Dr. Judith Ouma (Lecturer),IN16-Y2
+COMP 999,Nonexistent Course,LH 26,Fri,11:00-13:00,lecturer@kisii.ac.ke,IN16-Y2
+SOEN 312,Software Testing & Quality Assurance,UNKNOWN HALL 9,Fri,14:00-16:00,lecturer@kisii.ac.ke,IN16-Y2
+COMP 224,Database Management Systems,LAB_1,Thu,16:00-18:00,Prof. Nobody,IN16-Y2
+SOEN 218,Operating Systems & Concurrency,LH_28,Thu,11:00-13:00,lecturer@kisii.ac.ke,BSc Imaginary Year 1
+COMP 315,Distributed Systems & Cloud Computing,MAC_AUD,Fri,16:00-18:00,lecturer@kisii.ac.ke,IN16-Y2
+COMP 230,Computer Networks & Security,LH_28,Funday,11:00-13:00,lecturer@kisii.ac.ke,IN16-Y2
+COMP 210,Computer Systems & Assembly,LH_28,Fri,TBD,lecturer@kisii.ac.ke,IN16-Y2
