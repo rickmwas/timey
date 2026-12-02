@@ -18,6 +18,7 @@ const UploadMetadataSchema = z.object({
 
 const csvTypes = ["text/csv", "application/csv", "text/plain", "application/octet-stream"];
 const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const pdfType = "application/pdf";
 
 export const GET = apiHandler(async (request: NextRequest) => {
   const actor = await requireUser(request);
@@ -64,14 +65,14 @@ export async function POST(request: NextRequest): Promise<Response> {
 
         const stagingPrefix = `imports/${actor.id}/staging/`;
         const suffix = pathname.startsWith(stagingPrefix) ? pathname.slice(stagingPrefix.length) : "";
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(csv|xlsx)$/i.test(suffix)) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(csv|xlsx|pdf)$/i.test(suffix)) {
           throw new AppError("INVALID_STORAGE_KEY", "The uploaded file path is invalid", 400);
         }
 
         const extension = parsed.data.fileName.toLowerCase().split(".").at(-1);
-        const allowedContentTypes = extension === "xlsx" ? [xlsxType] : csvTypes;
-        if (extension !== "xlsx" && extension !== "csv") {
-          throw new AppError("UNSUPPORTED_IMPORT_TYPE", "Only CSV and XLSX files are supported", 415);
+        const allowedContentTypes = extension === "xlsx" ? [xlsxType] : extension === "pdf" ? [pdfType] : csvTypes;
+        if (extension !== "xlsx" && extension !== "csv" && extension !== "pdf") {
+          throw new AppError("UNSUPPORTED_IMPORT_TYPE", "Only CSV, XLSX, and PDF files are supported", 415);
         }
         if (!pathname.toLowerCase().endsWith(`.${extension}`)) {
           throw new AppError("INVALID_STORAGE_KEY", "The uploaded file path does not match its file type", 400);
@@ -80,7 +81,9 @@ export async function POST(request: NextRequest): Promise<Response> {
           parsed.data.mimeType &&
           (extension === "xlsx"
             ? parsed.data.mimeType !== xlsxType
-            : !csvTypes.includes(parsed.data.mimeType))
+            : extension === "pdf"
+              ? parsed.data.mimeType !== pdfType
+              : !csvTypes.includes(parsed.data.mimeType))
         ) {
           throw new AppError("IMPORT_FILE_INVALID", "File content type does not match its extension", 400);
         }

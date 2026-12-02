@@ -47,9 +47,15 @@ enum ImportStatus {
   FAILED
 }
 
+enum ImportMode {
+  REPLACE_PERIOD
+  APPEND_TO_PERIOD
+}
+
 enum StagedValidationStatus {
   PENDING
   VALID
+  WARNING
   INVALID
   CONFLICT
 }
@@ -536,23 +542,26 @@ model AuditLog {
 }
 
 model ImportJob {
-  id           String       @id @default(uuid()) @db.Uuid
-  fileName     String
-  fileSize     Int
-  mimeType     String
-  createdById  String       @db.Uuid
-  periodId     String       @db.Uuid
-  status       ImportStatus @default(UPLOADED)
-  totalRows    Int          @default(0)
-  validRows    Int          @default(0)
-  conflictRows Int          @default(0)
-  errorLog     String?
-  checksum     String
-  storageKey   String
-  version      Int          @default(1)
-  publishedAt  DateTime?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id             String       @id @default(uuid()) @db.Uuid
+  fileName       String
+  fileSize       Int
+  mimeType       String
+  createdById    String       @db.Uuid
+  periodId       String       @db.Uuid
+  importMode     ImportMode   @default(REPLACE_PERIOD)
+  status         ImportStatus @default(UPLOADED)
+  totalRows      Int          @default(0)
+  validRows      Int          @default(0)
+  warningRows    Int          @default(0)
+  conflictRows   Int          @default(0)
+  policySnapshot Json         @default("{}")
+  errorLog       String?
+  checksum       String
+  storageKey     String
+  version        Int          @default(1)
+  publishedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   createdBy     User                   @relation("ImportCreator", fields: [createdById], references: [id], onDelete: Restrict)
   period        AcademicPeriod         @relation(fields: [periodId], references: [id], onDelete: Restrict)
@@ -567,6 +576,7 @@ model StagedTimetableEntry {
   id                  String                 @id @default(uuid()) @db.Uuid
   jobId               String                 @db.Uuid
   rawRowIndex         Int
+  sheetName           String?
   rawCourseCode       String?
   rawCourseTitle      String?
   rawVenue            String?
@@ -587,6 +597,7 @@ model StagedTimetableEntry {
   resolutionTrace     Json                   @default("{}")
   errors              Json                   @default("[]")
   conflicts           Json                   @default("[]")
+  findings            Json                   @default("[]")
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
 

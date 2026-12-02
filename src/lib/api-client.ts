@@ -305,10 +305,11 @@ export const apiClient = {
 
   // Ingestion & Imports (SPEC-002)
   imports: {
-    upload: (file: File, periodId: string) => {
+    upload: (file: File, periodId: string, importMode: "REPLACE_PERIOD" | "APPEND_TO_PERIOD" = "REPLACE_PERIOD") => {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("periodId", periodId);
+      formData.append("importMode", importMode);
       return apiFetch<any>("/api/v1/imports", {
         method: "POST",
         body: formData,
@@ -322,9 +323,10 @@ export const apiClient = {
 
     get: (id: string) => apiFetch<any>(`/api/v1/imports/${id}`),
 
-    validate: (id: string) =>
+    validate: (id: string, expectedVersion: number) =>
       apiFetch<any>(`/api/v1/imports/${id}/validate`, {
         method: "POST",
+        body: JSON.stringify({ expectedVersion }),
       }),
 
     editRow: (id: string, rowId: string, data: any) =>
@@ -333,12 +335,13 @@ export const apiClient = {
         body: JSON.stringify(data),
       }),
 
-    discard: (id: string) =>
+    discard: (id: string, expectedVersion: number) =>
       apiFetch<any>(`/api/v1/imports/${id}/discard`, {
         method: "POST",
+        body: JSON.stringify({ expectedVersion }),
       }),
 
-    publish: (id: string, expectedVersion: number = 0) =>
+    publish: (id: string, expectedVersion: number) =>
       apiFetch<any>(`/api/v1/imports/${id}/publish`, {
         method: "POST",
         body: JSON.stringify({ expectedVersion }),

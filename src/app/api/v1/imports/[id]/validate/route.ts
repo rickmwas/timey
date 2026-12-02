@@ -15,7 +15,12 @@ export const POST = apiHandler(async (request: NextRequest, context) => {
   const id = context.params.id;
   if (!uuid(id)) throw new AppError("INVALID_ID", "Import ID must be a UUID", 400);
   const { expectedVersion } = ImportVersionSchema.parse(await request.json());
-  return successResponse({ job: await validateImport(id, expectedVersion) });
+  const validated = await validateImport(id, expectedVersion);
+  return successResponse({
+    job: validated,
+    stagedEntries: validated.stagedEntries,
+    summary: validated.summary,
+  });
 });
 
 function uuid(value: string): boolean {
