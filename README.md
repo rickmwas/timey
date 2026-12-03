@@ -102,7 +102,7 @@ See [docs/database.md](docs/database.md) for table relationships and indexing no
 
 ### Prerequisites
 
-- **Node.js 20+** and **npm**
+- **Node.js 22.13+** and **npm**
 - **PostgreSQL 15+** (local instance or Docker via `docker compose up -d`)
 
 ### Steps

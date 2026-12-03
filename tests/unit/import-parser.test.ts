@@ -1,7 +1,66 @@
 import { describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import { AppError } from "@/server/errors/app-error";
-import { normalizeDay, normalizeTimeRange, parseTimetableFile } from "@/server/services/import-parser";
+import { MAX_IMPORT_BYTES, normalizeDay, normalizeTimeRange, parseTimetableFile } from "@/server/services/import-parser";
+
+/**
+ * Builds a structurally valid PDF 1.4 document with exact byte offsets in xref and startxref.
+ */
+function buildMinimalPdf(pageStreams: string[]): Uint8Array {
+  const objects: string[] = [];
+  const pageObjNums: number[] = [];
+
+  // 1: Catalog, 2: Pages, 3: Helvetica Font
+  objects.push("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+  objects.push(""); // placeholder for 2 0 obj (Pages)
+  objects.push("3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
+
+  let nextObj = 4;
+  for (const stream of pageStreams) {
+    const pageNum = nextObj++;
+    pageObjNums.push(pageNum);
+
+    if (stream.length > 0) {
+      const contentNum = nextObj++;
+      const streamBytes = Buffer.byteLength(stream, "latin1");
+      objects.push(
+        `${pageNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 792 612] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentNum} 0 R >>\nendobj\n`,
+      );
+      objects.push(
+        `${contentNum} 0 obj\n<< /Length ${streamBytes} >>\nstream\n${stream}\nendstream\nendobj\n`,
+      );
+    } else {
+      objects.push(
+        `${pageNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n`,
+      );
+    }
+  }
+
+  objects[1] = `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(" ")}] /Count ${pageObjNums.length} >>\nendobj\n`;
+
+  const chunks: Buffer[] = [Buffer.from("%PDF-1.4\n", "latin1")];
+  const offsets: number[] = [];
+  let cursor = chunks[0].length;
+
+  for (const obj of objects) {
+    offsets.push(cursor);
+    const buf = Buffer.from(obj, "latin1");
+    chunks.push(buf);
+    cursor += buf.length;
+  }
+
+  const xrefOffset = cursor;
+  const xrefLines = [
+    `xref\n0 ${objects.length + 1}\n`,
+    "0000000000 65535 f \n",
+    ...offsets.map((off) => `${String(off).padStart(10, "0")} 00000 n \n`),
+    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n`,
+    `startxref\n${xrefOffset}\n%%EOF\n`,
+  ];
+  chunks.push(Buffer.from(xrefLines.join(""), "latin1"));
+
+  return new Uint8Array(Buffer.concat(chunks));
+}
 
 describe("import parser", () => {
   it("maps CSV header aliases and preserves source row numbers", async () => {
@@ -50,16 +109,54 @@ describe("import parser", () => {
   });
 
   it("detects and flags scanned PDFs without extractable text runs", async () => {
-    // Valid minimal 1-page PDF with empty page contents (no selectable text)
-    const mockPdf = new TextEncoder().encode(
-      "%PDF-1.4\n" +
-      "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n" +
-      "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n" +
-      "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n" +
-      "xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n" +
-      "trailer << /Size 4 /Root 1 0 R >>\nstartxref\n190\n%%EOF\n"
-    );
-    await expect(parseTimetableFile("scanned.pdf", mockPdf)).rejects.toThrow("scanned document without selectable text");
+    const scannedPdf = buildMinimalPdf([""]);
+    await expect(parseTimetableFile("scanned.pdf", scannedPdf)).rejects.toMatchObject({
+      code: "SCANNED_PDF_DETECTED",
+      statusCode: 422,
+    });
+  });
+
+  it("rejects corrupted PDFs with IMPORT_FILE_INVALID", async () => {
+    const corruptPdf = new TextEncoder().encode("%PDF-1.4\n%%corrupted-body-without-catalog-or-xref");
+    await expect(parseTimetableFile("corrupt.pdf", corruptPdf)).rejects.toMatchObject({
+      code: "IMPORT_FILE_INVALID",
+      statusCode: 400,
+    });
+  });
+
+  it("extracts timetable rows from valid text-based PDFs", async () => {
+    const stream = [
+      "BT",
+      "/F1 10 Tf",
+      "40 550 Td (Course Code) Tj",
+      "120 0 Td (Venue) Tj",
+      "100 0 Td (Day) Tj",
+      "90 0 Td (Time) Tj",
+      "110 0 Td (Lecturer) Tj",
+      "130 0 Td (Cohort) Tj",
+      "ET",
+      "BT",
+      "/F1 10 Tf",
+      "40 530 Td (SOEN 311) Tj",
+      "120 0 Td (LH 26) Tj",
+      "100 0 Td (Monday) Tj",
+      "90 0 Td (08:00-10:00) Tj",
+      "110 0 Td (Dr. Judith Ouma) Tj",
+      "130 0 Td (IN16-Y2) Tj",
+      "ET",
+    ].join("\n");
+
+    const textPdf = buildMinimalPdf([stream]);
+    const rows = await parseTimetableFile("schedule.pdf", textPdf);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      rawCourseCode: "SOEN 311",
+      rawVenue: "LH 26",
+      rawDay: "Monday",
+      rawTime: "08:00-10:00",
+      rawLecturer: "Dr. Judith Ouma",
+      rawCohort: "IN16-Y2",
+    });
   });
 
   it("parses XLSX workbooks and rejects masquerading CSV files", async () => {
@@ -73,5 +170,22 @@ describe("import parser", () => {
     expect(rows[0].rawCourseCode).toBe("COMP 210");
 
     await expect(parseTimetableFile("fake.csv", new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).rejects.toBeInstanceOf(AppError);
+  });
+
+  it("rejects unsupported file formats and oversized uploads", async () => {
+    await expect(parseTimetableFile("notes.txt", new TextEncoder().encode("hello"))).rejects.toMatchObject({
+      code: "UNSUPPORTED_IMPORT_TYPE",
+      statusCode: 415,
+    });
+    await expect(parseTimetableFile("legacy.xls", new Uint8Array([1, 2, 3, 4]))).rejects.toMatchObject({
+      code: "UNSUPPORTED_IMPORT_TYPE",
+      statusCode: 415,
+    });
+
+    const oversized = new Uint8Array(MAX_IMPORT_BYTES + 1);
+    await expect(parseTimetableFile("huge.csv", oversized)).rejects.toMatchObject({
+      code: "IMPORT_TOO_LARGE",
+      statusCode: 413,
+    });
   });
 });

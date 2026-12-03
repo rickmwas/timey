@@ -109,7 +109,17 @@ export async function extractPdfRows(contents: Uint8Array): Promise<ParsedImport
     doc = await loadingTask.promise;
   } catch (err) {
     if (err instanceof AppError) throw err;
-    throw new AppError("IMPORT_FILE_INVALID", "The uploaded PDF structure is invalid or corrupted", 400);
+    const errName = err instanceof Error ? err.name : "";
+    const errMsg = err instanceof Error ? err.message : "";
+    if (
+      errName === "InvalidPDFException" ||
+      errName === "MissingPDFException" ||
+      errName === "PasswordException" ||
+      /invalid pdf|pdf header|formaterror/i.test(errMsg)
+    ) {
+      throw new AppError("IMPORT_FILE_INVALID", "The uploaded PDF structure is invalid or corrupted", 400);
+    }
+    throw err;
   }
   let totalChars = 0;
   const pageVisualRows: VisualRow[][] = [];
